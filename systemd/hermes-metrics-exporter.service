@@ -1,0 +1,20 @@
+[Unit]
+Description=Hermes Metrics Exporter (Prometheus)
+After=network-online.target hermes-gateway.service
+Wants=network-online.target
+
+[Service]
+# Runs as the Hermes user so it can read ~/.hermes/state.db (installer fills @HERMES_USER@/@HERMES_HOME@).
+User=@HERMES_USER@
+Group=@HERMES_USER@
+Type=simple
+Environment=HERMES_STATE_DB=@HERMES_HOME@/state.db
+Environment=HERMES_API_HEALTH=http://127.0.0.1:8642/health
+Environment=EXPORTER_PORT=9101
+ExecStart=/opt/hermes-exporter/venv/bin/python /opt/hermes-exporter/hermes_metrics_exporter.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

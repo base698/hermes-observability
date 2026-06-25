@@ -1,0 +1,35 @@
+# Reference only — install.sh GENERATES /etc/alertmanager/alertmanager.yml from
+# ~/.hermes/.env (TELEGRAM_BOT_TOKEN, TELEGRAM_HOME_CHANNEL) + the DEADMAN_URL env
+# var (optional). No secrets live in the repo. This file documents the shape.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: telegram
+  group_by: ['alertname']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Deadman/heartbeat: always-firing Watchdog alert pinged to an EXTERNAL
+    # watcher on a tight interval. If the Pi/Prometheus dies, the pings stop and
+    # the external watcher (healthchecks.io / Synology cron) alerts you.
+    - matchers: ['alertname = "Watchdog"']
+      receiver: deadman
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token: '<TELEGRAM_BOT_TOKEN>'
+        chat_id: <TELEGRAM_CHAT_ID>
+        send_resolved: true
+        parse_mode: HTML
+  - name: deadman
+    # install.sh fills webhook_configs.url from DEADMAN_URL if set; otherwise the
+    # receiver is empty (no-op) until you configure the external watcher.
+    webhook_configs:
+      - url: '<DEADMAN_URL e.g. https://hc-ping.com/your-uuid>'
+        send_resolved: false

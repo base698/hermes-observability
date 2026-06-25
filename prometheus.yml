@@ -1,0 +1,38 @@
+# Prometheus scrape config for the Hermes Pi.
+# Installed to /etc/prometheus/prometheus.yml by install.sh.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['localhost:9093']
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Host metrics: disk space, CPU, memory, network (node_exporter).
+  - job_name: node
+    static_configs:
+      - targets: ['localhost:9100']
+        labels: { instance: 'netexplore' }
+
+  # Hermes agent metrics: tokens, cost, model/provider requests, sessions,
+  # api_server health (hermes_metrics_exporter, reads state.db).
+  - job_name: hermes
+    static_configs:
+      - targets: ['localhost:9101']
+        labels: { instance: 'netexplore' }
+
+  # Per-endpoint api_server HTTP metrics (request count/status/latency) from the
+  # metrics middleware patched into the gateway (patches/apply.py).
+  - job_name: hermes_api
+    static_configs:
+      - targets: ['localhost:9102']
+        labels: { instance: 'netexplore' }

@@ -1,0 +1,68 @@
+# Prometheus alerting rules for the Hermes Pi.
+# Installed to /etc/prometheus/rules.yml by install.sh.
+groups:
+  - name: hermes
+    rules:
+      # ---- Low disk on netexplore ----
+      - alert: LowDisk
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/"}
+            / node_filesystem_size_bytes{mountpoint="/"} < 0.10
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Low disk on {{ $labels.instance }}"
+          description: "Root filesystem under 10% free ({{ $value | humanizePercentage }})."
+
+      - alert: DiskAlmostFull
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/"}
+            / node_filesystem_size_bytes{mountpoint="/"} < 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Disk almost full on {{ $labels.instance }}"
+          description: "Root filesystem under 5% free — act now."
+
+      # ---- Elevated api_server error rate (needs the api metrics middleware) ----
+      - alert: ElevatedApiErrorRate
+        expr: |
+          sum(rate(hermes_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(hermes_http_requests_total[5m])), 0.001) > 0.10
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Elevated api_server 5xx rate"
+          description: "More than 10% of api_server requests are 5xx over the last 5m."
+
+      # ---- api_server down (exporter reaches /health but it's not 200) ----
+      - alert: ApiServerDown
+        expr: hermes_api_up == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "api_server /health is down"
+          description: "The Hermes api_server health probe has failed for 5m."
+
+      # Catches a runaway / looping turn while it's actively burning money (each
+      # retry re-sends the growing context). Rate-based so it auto-resolves when
+      # the turn ends, and won't nag about an expected one-off big session.
+      - alert: RunawayCostRate
+        expr: sum(increase(hermes_estimated_cost_usd_total[10m])) > 3
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "Agent burning cost fast — possible tool-calling loop"
+          description: "More than $3 of estimated cost in the last 10m ({{ $value | printf \"%.2f\" }}). A turn may be stuck looping."
+
+  - name: watchdog
+    rules:
+      # Always-firing 'deadman' alert. Alertmanager routes it to an EXTERNAL
+      # heartbeat (healthchecks.io / Synology) on a tight repeat. If the Pi or
+      # Prometheus dies, the external watcher stops getting pings and alerts YOU
+      # — the one alert that survives the whole box going down.
+      - alert: Watchdog
+        expr: vector(1)
+        labels: { severity: none }
+        annotations:
+          summary: "Heartbeat — Prometheus + Alertmanager are alive."

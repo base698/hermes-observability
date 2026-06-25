@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Hermes — Observability</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#0E1419;--panel:#19242E;--rule:#2A3744;--ink:#F4F7F6;--mute:#9FB4AD;
+        --green:#10B981;--amber:#F6C042;--red:#E5484D;--violet:#8B5CF6;}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:Manrope,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  .mono{font-family:'JetBrains Mono',monospace}
+  header{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:20px 28px;
+    border-bottom:1px solid var(--rule);position:sticky;top:0;background:rgba(14,20,25,.92);backdrop-filter:blur(8px);z-index:5}
+  header h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.01em}
+  header .sp{flex:1}
+  header input{background:var(--panel);border:1px solid var(--rule);color:var(--ink);
+    border-radius:8px;padding:8px 12px;font-family:'JetBrains Mono',monospace;font-size:13px;width:240px}
+  .up{display:inline-flex;align-items:center;gap:8px;font-family:'JetBrains Mono',monospace;font-size:13px}
+  .up .dot{width:11px;height:11px;border-radius:50%}
+  .wrap{padding:26px 28px;max-width:1280px;margin:0 auto}
+  h2.sec{font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--green);
+    font-family:'JetBrains Mono',monospace;margin:34px 0 16px}
+  h2.sec:first-child{margin-top:6px}
+  .grid{display:grid;gap:18px}
+  .g3{grid-template-columns:repeat(3,1fr)} .g2{grid-template-columns:1fr 1fr}
+  @media(max-width:820px){.g3,.g2{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--rule);border-radius:16px;padding:22px 24px}
+  .stat .lbl{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--mute);letter-spacing:.04em}
+  .stat .num{font-size:46px;font-weight:800;letter-spacing:-.02em;margin-top:6px}
+  .card h3{margin:0 0 14px;font-size:15px;font-weight:600;color:var(--mute);font-family:'JetBrains Mono',monospace}
+  canvas{max-height:240px}
+  footer{color:var(--mute);font-size:12px;padding:20px 28px;font-family:'JetBrains Mono',monospace}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚕ Hermes · Observability</h1>
+  <span id="apiup" class="up"><span class="dot" style="background:var(--mute)"></span>—</span>
+  <span class="sp"></span>
+  <span class="up" style="color:var(--mute)" id="updated">loading…</span>
+  <input id="prom" spellcheck="false" title="Prometheus base URL"/>
+</header>
+
+<div class="wrap">
+  <!-- COST -->
+  <h2 class="sec">Cost</h2>
+  <div class="grid g3">
+    <div class="card stat"><div class="lbl">EST. COST · TOTAL</div><div class="num" id="cost_total" style="color:var(--green)">—</div></div>
+    <div class="card stat"><div class="lbl">TOP MODEL</div><div class="num" id="cost_top" style="font-size:30px">—</div></div>
+    <div class="card stat"><div class="lbl">TOKENS · TOTAL</div><div class="num" id="tok_total" style="font-size:34px">—</div></div>
+  </div>
+  <div class="grid g2" style="margin-top:18px">
+    <div class="card"><h3>Cost by model ($)</h3><canvas id="c_cost_model"></canvas></div>
+    <div class="card"><h3>Cost by channel ($)</h3><canvas id="c_cost_src"></canvas></div>
+  </div>
+  <div class="grid" style="margin-top:18px;grid-template-columns:1fr">
+    <div class="card"><h3>Top sessions by cost ($) · 24h — watch for loops</h3><canvas id="c_topsess"></canvas></div>
+  </div>
+
+  <!-- ERRORS -->
+  <h2 class="sec">Errors</h2>
+  <div class="grid g3">
+    <div class="card stat"><div class="lbl">5xx RATE · 5m</div><div class="num" id="err_rate">—</div></div>
+    <div class="card stat"><div class="lbl">API HEALTH</div><div class="num" id="err_up" style="font-size:34px">—</div></div>
+    <div class="card stat"><div class="lbl">DISK FREE</div><div class="num" id="disk" style="font-size:34px">—</div></div>
+  </div>
+  <div class="grid g2" style="margin-top:18px">
+    <div class="card"><h3>Requests by status · 1h</h3><canvas id="c_status"></canvas></div>
+    <div class="card"><h3>5xx by endpoint · 1h</h3><canvas id="c_err_ep"></canvas></div>
+  </div>
+
+  <!-- LATENCY -->
+  <h2 class="sec">Latency</h2>
+  <div class="grid g2">
+    <div class="card"><h3>p95 latency by endpoint (s) · 5m</h3><canvas id="c_p95"></canvas></div>
+    <div class="card"><h3>p50 / p95 / p99 overall (s) · 5m</h3><canvas id="c_quant"></canvas></div>
+  </div>
+</div>
+<footer id="ftns">querying <span class="mono">—</span> · auto-refresh 20s · open from anywhere on the tailnet</footer>
+
+<script>
+const DEFAULT_PROM = 'http://netexplore:9090';
+let PROM = localStorage.getItem('hermes_prom') || DEFAULT_PROM;
+const $ = id => document.getElementById(id);
+$('prom').value = PROM;
+$('prom').addEventListener('change', e => { PROM = e.target.value.replace(/\/$/,''); localStorage.setItem('hermes_prom', PROM); refresh(); });
+
+async function q(expr){
+  try{
+    const r = await fetch(`${PROM}/api/v1/query?query=${encodeURIComponent(expr)}`);
+    const j = await r.json();
+    return (j.status==='success') ? j.data.result : [];
+  }catch(e){ return null; }   // null = unreachable
+}
+const scal = res => (res && res.length) ? parseFloat(res[0].value[1]) : 0;
+const byLbl = (res,l) => (res||[]).map(r=>({k:r.metric[l]||'—',v:parseFloat(r.value[1])})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+const fmt$ = n => '$'+(n||0).toFixed(2);
+const fmtK = n => n>=1e6 ? (n/1e6).toFixed(1)+'M' : n>=1e3 ? (n/1e3).toFixed(0)+'K' : (n||0).toFixed(0);
+
+const C={}; const PAL=['#10B981','#8B5CF6','#F6C042','#E5484D','#38BDF8','#F472B6','#A3E635','#FB923C'];
+function bar(id,data,{color,money,horizontal}={}){
+  const ctx=$(id); if(C[id])C[id].destroy();
+  C[id]=new Chart(ctx,{type:'bar',data:{labels:data.map(d=>d.k),
+    datasets:[{data:data.map(d=>d.v),backgroundColor:color||data.map((_,i)=>PAL[i%PAL.length]),borderRadius:6}]},
+    options:{indexAxis:horizontal?'y':'x',plugins:{legend:{display:false},
+      tooltip:{callbacks:{label:c=>money?fmt$(c.parsed[horizontal?'x':'y']):(c.parsed[horizontal?'x':'y']).toLocaleString()}}},
+      scales:{x:{ticks:{color:'#9FB4AD',font:{family:'JetBrains Mono',size:11}},grid:{color:'#2A3744'}},
+              y:{ticks:{color:'#9FB4AD',font:{family:'JetBrains Mono',size:11}},grid:{color:'#2A3744'}}}}});
+}
+function setUp(ok){
+  const el=$('apiup'); const c=ok===null?'#9FB4AD':ok?'#10B981':'#E5484D';
+  el.innerHTML=`<span class="dot" style="background:${c}"></span>${ok===null?'PROM UNREACHABLE':ok?'API UP':'API DOWN'}`;
+}
+
+async function refresh(){
+  $('ftns').innerHTML=`querying <span class="mono">${PROM}</span> · auto-refresh 20s`;
+  // probe
+  const up = await q('hermes_api_up');
+  if(up===null){ setUp(null); $('updated').textContent='unreachable — check URL / Tailscale'; return; }
+  setUp(scal(up)===1);
+
+  // COST
+  $('cost_total').textContent = fmt$(scal(await q('sum(hermes_estimated_cost_usd_total)')));
+  const cm = byLbl(await q('sum by (model)(hermes_estimated_cost_usd_total)'),'model');
+  $('cost_top').textContent = cm.length? cm[0].k.split('/').pop() : '—';
+  $('tok_total').textContent = fmtK(scal(await q('sum(hermes_input_tokens_total)+sum(hermes_output_tokens_total)')));
+  bar('c_cost_model', cm.slice(0,8).map(d=>({k:d.k.split('/').pop(),v:d.v})), {money:true,horizontal:true});
+  bar('c_cost_src', byLbl(await q('sum by (source)(hermes_estimated_cost_usd_total)'),'source'), {money:true});
+  const ts=(await q('topk(8, hermes_session_cost_usd)'))||[];
+  bar('c_topsess', ts.map(r=>({k:(r.metric.model||'?').split('/').pop()+' · '+(r.metric.session_id||'').slice(-8),v:parseFloat(r.value[1])}))
+      .sort((a,b)=>b.v-a.v), {money:true,horizontal:true});
+
+  // ERRORS
+  const er = scal(await q('sum(rate(hermes_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(hermes_http_requests_total[5m])),0.0001)'));
+  $('err_rate').textContent=(er*100).toFixed(1)+'%'; $('err_rate').style.color = er>0.1?'#E5484D':er>0?'#F6C042':'#10B981';
+  const upv=scal(up); $('err_up').textContent=upv===1?'UP':'DOWN'; $('err_up').style.color=upv===1?'#10B981':'#E5484D';
+  const df=scal(await q('node_filesystem_avail_bytes{mountpoint="/"}'));
+  $('disk').textContent=df?(df/1e9).toFixed(0)+' GB':'—'; $('disk').style.color = df && df<1.2e10?'#F6C042':'#10B981';
+  bar('c_status', byLbl(await q('sum by (status)(increase(hermes_http_requests_total[1h]))'),'status'),
+     {color:[]} );
+  bar('c_err_ep', byLbl(await q('sum by (path)(increase(hermes_http_requests_total{status=~"5.."}[1h]))'),'path'), {color:'#E5484D',horizontal:true});
+
+  // LATENCY
+  bar('c_p95', byLbl(await q('histogram_quantile(0.95, sum by (le,path)(rate(hermes_http_request_duration_seconds_bucket[5m])))'),'path'),
+     {color:'#8B5CF6',horizontal:true});
+  const quant=[['p50',0.5],['p95',0.95],['p99',0.99]];
+  const qd=[]; for(const [n,p] of quant){ qd.push({k:n,v:scal(await q(`histogram_quantile(${p}, sum by (le)(rate(hermes_http_request_duration_seconds_bucket[5m])))`))||0}); }
+  bar('c_quant', qd, {color:['#10B981','#F6C042','#E5484D']});
+
+  $('updated').textContent = 'updated ' + new Date().toLocaleTimeString();
+}
+refresh(); setInterval(refresh, 20000);
+</script>
+</body>
+</html>
